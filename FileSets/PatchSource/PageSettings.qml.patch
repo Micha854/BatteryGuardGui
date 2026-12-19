@@ -1,14 +1,14 @@
 --- PageSettings.qml.orig
 +++ PageSettings.qml
 @@ -93,6 +93,11 @@
-                 }
+ 		}
  
-                 MbSubMenu {
-+                        description: "Battery Guard"
-+                        subpage: Component { PageBatteryGuard {} }
-+                }
+ 		MbSubMenu {
++		    description: "Battery Guard"
++		    subpage: Component { PageBatteryGuard {} }
++		}
 +
-+                MbSubMenu {
-                         description: qsTr("Energy meters")
-                         subpage: Component { PageSettingsCGwacsOverview {} }
-                 }
++		MbSubMenu {
+ 			description: qsTr("Energy meters")
+ 			subpage: Component { PageSettingsCGwacsOverview {} }
+ 		}
