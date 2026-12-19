@@ -1,0 +1,17 @@
+#!/bin/bash
+source "/data/SetupHelper/HelperResources/IncludeHelpers"
+
+if [ "$scriptAction" = NONE ]; then
+    echo "BatteryGuard GUI v1"
+    standardActionPrompt
+fi
+
+if [ "$scriptAction" = INSTALL ]; then
+    logMessage "Installing optional BatteryGuard GUI"
+fi
+
+if [ "$scriptAction" = UNINSTALL ]; then
+    logMessage "Removing only BatteryGuard GUI"
+fi
+
+endScript INSTALL_FILES INSTALL_SERVICES
