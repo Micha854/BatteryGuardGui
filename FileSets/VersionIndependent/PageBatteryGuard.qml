@@ -8,112 +8,69 @@ MbPage {
     property VBusItem online: VBusItem { bind: statusPath + "/Connected" }
     property bool statusAvailable: online.valid && online.value === 1
     property VBusItem activeHold: VBusItem { bind: statusPath + "/GuardActive" }
+    property VBusItem limit: VBusItem { bind: "com.victronenergy.settings/Settings/CGwacs/MaxDischargePower" }
 
     model: VisibleItemModel {
         MbItemText {
             show: !statusAvailable
             text: "Kein aktueller Status. Dienst und Log prüfen."
         }
-
         MbItemValue {
             description: "Status"
             item { bind: statusPath + "/Status" }
         }
-
         MbSwitch {
             name: "BatteryGuard aktiviert"
             bind: settingsPath + "/Enabled"
-            enabled: userHasWriteAccess
+            enabled: userHasWriteAccess && statusAvailable
         }
-
         MbSwitch {
             name: "Debug-Modus (Simulation)"
             bind: settingsPath + "/DebugMode"
-            enabled: userHasWriteAccess
+            enabled: userHasWriteAccess && statusAvailable
         }
-
         MbItemText {
             show: statusAvailable && activeHold.valid && activeHold.value === 1
-            text: "Aktive Sperre bleibt bis zur sicheren Wiederfreigabe bestehen."
+            text: "Aktive Sperre bleibt bis zur sicheren Wiederfreigabe."
         }
-
         MbItemValue {
-            description: "Pylontech SOC"
-            item {
-                bind: statusPath + "/Pylontech/Soc"
-                unit: "%"
-                decimals: 1
-            }
+            description: "Batterie-Einträge"
+            item { bind: statusPath + "/BatteryCount" }
         }
-
         MbItemValue {
-            description: "Daly SOC"
-            item {
-                bind: statusPath + "/Daly/Soc"
-                unit: "%"
-                decimals: 1
-            }
+            description: "Überwachte Batterien"
+            item { bind: statusPath + "/MonitoredCount" }
         }
-
         MbItemValue {
             description: "SOC-Abweichung (PP)"
-            item {
-                bind: statusPath + "/SocDifference"
-                decimals: 1
-            }
+            item { bind: statusPath + "/SocDifference"; decimals: 1 }
         }
-
         MbItemValue {
-            description: "Gesamt-SOC (Aggregator)"
-            item {
-                bind: "com.victronenergy.battery.aggregator/Soc"
-                unit: "%"
-                decimals: 1
-            }
+            description: "Gesamt-SOC (ESS)"
+            item { bind: "com.victronenergy.system/Dc/Battery/Soc"; unit: "%"; decimals: 1 }
         }
-
         MbItemValue {
             description: "ESS Mindest-SOC"
-            item {
-                bind: "com.victronenergy.settings/Settings/CGwacs/BatteryLife/MinimumSocLimit"
-                unit: "%"
-                decimals: 0
-            }
+            item { bind: "com.victronenergy.settings/Settings/CGwacs/BatteryLife/MinimumSocLimit"; unit: "%"; decimals: 0 }
         }
-
         MbItemValue {
             description: "ESS Wechselrichterlimit"
             item {
-                bind: "com.victronenergy.settings/Settings/CGwacs/MaxDischargePower"
-                unit: "W"
-                decimals: 0
+                value: !limit.valid ? undefined : (limit.value < 0 ? "Unbegrenzt" : limit.text)
             }
         }
-
         MbSubMenu {
-            description: "Pylontech-Einstellungen"
-            subpage: Component {
-                PageBatteryGuardBattery { batteryName: "Pylontech"; otherBatteryName: "Daly" }
-            }
+            description: "Batterien"
+            subpage: Component { PageBatteryGuardDevices {} }
         }
-
-        MbSubMenu {
-            description: "Daly-Einstellungen"
-            subpage: Component {
-                PageBatteryGuardBattery { batteryName: "Daly"; otherBatteryName: "Pylontech" }
-            }
-        }
-
         MbSubMenu {
             description: "Schutzeinstellungen"
             subpage: Component { PageBatteryGuardProtection {} }
         }
-
         MbItemValue {
             description: "BatteryGuard-Version"
             item { bind: statusPath + "/Version" }
         }
-
         MbItemText { text: "ESS-Zusatzschutz nur bei vorhandenem Netz." }
     }
 }

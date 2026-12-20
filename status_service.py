@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -20,6 +21,7 @@ def unavailable():
         "/GuardActive": None, "/Simulated": None,
         "/Pylontech/Soc": None, "/Daly/Soc": None,
         "/SocDifference": None, "/Version": None,
+        "/BatteryCount": 0, "/MonitoredCount": 0,
     }
 
 def valid_soc(value):
@@ -58,15 +60,55 @@ def interpret(data, now, pid_alive):
             label = "Deaktiviert"
         else:
             label = "Unbekannt – Log prüfen"
-        p = valid_soc(data["socs"].get("Pylontech"))
-        d = valid_soc(data["socs"].get("Daly"))
-        return {
-            "/Connected": 1, "/Status": label, "/Detail": raw,
-            "/GuardActive": int(active), "/Simulated": int(simulated),
-            "/Pylontech/Soc": p, "/Daly/Soc": d,
-            "/SocDifference": abs(p-d) if p is not None and d is not None else None,
-            "/Version": str(data["version"]),
-        }
+        # Dynamic list: do not infer monitor state for unknown or excluded rows.
+        rows = data.get("batteries", [])
+        if not isinstance(rows,list) or len(rows)>128:
+            return unavailable()
+        out = unavailable()
+        out.update({"/Connected":1,"/Status":label,"/Detail":raw,
+                    "/GuardActive":int(active),"/Simulated":int(simulated),
+                    "/Version":str(data["version"])})
+        monitored=[]
+        count=0
+        seen=set()
+        aliases={}
+        for row in rows:
+            key=row["id"]
+            if not isinstance(key,str) or not re.fullmatch(r"b[0-9a-f]{24}|candidate[0-9]+",key) or key in seen:
+                return unavailable()
+            seen.add(key)
+            base="/Batteries/"+key
+            soc=valid_soc(row.get("soc"))
+            eligible=row.get("eligible") is True
+            enabled=eligible and row.get("enabled") is True
+            if enabled:
+                count+=1
+                if soc is not None:
+                    monitored.append(soc)
+            state={"available":"Verbunden","missing":"Nicht verfügbar",
+                   "ambiguous":"Mehrdeutige Kennung","excluded":"Virtuell / unklar"}.get(row.get("state"),"Unbekannt")
+            out.update({base+"/Name":str(row["name"]),base+"/Soc":soc,
+                        base+"/Eligible":int(eligible),base+"/Enabled":int(enabled),
+                        base+"/State":state,base+"/Service":str(row.get("service","")),
+                        base+"/Product":str(row.get("product",""))})
+            if row.get("legacy") in ("Pylontech","Daly"):
+                aliases[row["legacy"]]=soc
+        out["/BatteryCount"]=len(rows)
+        out["/MonitoredCount"]=count
+        out["/SocDifference"]=max(monitored)-min(monitored) if len(monitored)>=2 else None
+        # Older status snapshots are identified separately; do not make
+        # their old fixed controls appear valid in the new devices page.
+        if "batteries" not in data:
+            p=valid_soc(data["socs"].get("Pylontech"))
+            d=valid_soc(data["socs"].get("Daly"))
+            out["/Status"]="Core-Update erforderlich"
+            out["/Pylontech/Soc"]=p
+            out["/Daly/Soc"]=d
+            out["/SocDifference"]=abs(p-d) if p is not None and d is not None else None
+        else:
+            out["/Pylontech/Soc"]=aliases.get("Pylontech")
+            out["/Daly/Soc"]=aliases.get("Daly")
+        return out
     except (KeyError,ValueError,TypeError,AttributeError,OverflowError):
         return unavailable()
 
@@ -97,12 +139,12 @@ def main():
     # Own non-battery service; no battery class or top-level SOC is exported.
     for path, value in {
         "/Mgmt/ProcessName": __file__,
-        "/Mgmt/ProcessVersion": "v0.1",
+        "/Mgmt/ProcessVersion": "v0.20",
         "/Mgmt/Connection": "Local BatteryGuard status",
         "/DeviceInstance": 0,
         "/ProductId": 0,
         "/ProductName": "BatteryGuard GUI status",
-        "/FirmwareVersion": "v0.1",
+        "/FirmwareVersion": "v0.20",
         "/HardwareVersion": "N/A",
     }.items():
         svc.add_path(path, value, writeable=False)
@@ -110,10 +152,23 @@ def main():
         svc.add_path(path,value,writeable=False)
     svc.register()
     LOG.info("Read-only status service started")
+    dynamic_keys=set()
     def update():
+        nonlocal dynamic_keys
         try:
-            for path,value in snapshot().items():
-                svc[path] = value
+            values=snapshot()
+            next_keys={path.split("/")[2] for path in values if path.startswith("/Batteries/")}
+            # The root ItemsChanged signal informs the GUI table model about
+            # added/removed paths; all exported paths are read-only.
+            with svc as batch:
+                for key in dynamic_keys-next_keys:
+                    batch.del_tree("/Batteries/"+key)
+                for path,value in values.items():
+                    if path not in svc:
+                        batch.add_path(path,value,writeable=False)
+                    else:
+                        batch[path]=value
+            dynamic_keys=next_keys
         except Exception:
             LOG.exception("Status publishing failed")
             # Exit and let supervisor restart rather than silently freezing

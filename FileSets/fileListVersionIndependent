@@ -1,3 +1,4 @@
 /opt/victronenergy/gui/qml/PageBatteryGuard.qml
 /opt/victronenergy/gui/qml/PageBatteryGuardBattery.qml
 /opt/victronenergy/gui/qml/PageBatteryGuardProtection.qml
+/opt/victronenergy/gui/qml/PageBatteryGuardDevices.qml
