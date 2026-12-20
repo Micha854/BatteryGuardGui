@@ -8,7 +8,8 @@ import re
 from pathlib import Path
 import sys
 import time
-from log_views import views, local_date
+from log_views import views, local_date, resolve_zone
+from datetime import timezone
 
 SERVICE = "com.victronenergy.batteryguard"
 SOURCE = Path("/run/BatteryGuard/status.json")
@@ -25,6 +26,8 @@ def unavailable():
         "/BatteryCount": 0, "/MonitoredCount": 0, "/PhysicalMonitoredCount": 0,
         "/GridStatus": "Unbekannt", "/ProtectionReason": "", "/LastProtection": "",
         "/EventLogState": "Nicht verfügbar", "/TechnicalLogState": "Nicht verfügbar",
+        "/ManualReleaseReady": 0, "/ManualReleaseResult": "", "/PreviousLimit": None,
+        "/TimeZone": "Unbekannt",
     }
 
 def valid_soc(value):
@@ -34,7 +37,7 @@ def valid_soc(value):
     except (ValueError,TypeError):
         return None
 
-def interpret(data, now, pid_alive):
+def interpret(data, now, pid_alive, zone=timezone.utc):
     try:
         if data["schema"] != 1 or not pid_alive(int(data["pid"])):
             return unavailable()
@@ -59,6 +62,8 @@ def interpret(data, now, pid_alive):
             label = "Debug – Normalbetrieb"
         elif raw == "NORMAL" or raw == "RELEASED":
             label = "Normalbetrieb"
+        elif raw == "MANUAL RELEASED":
+            label = "Manuell freigegeben"
         elif raw == "DISABLED":
             label = "Deaktiviert"
         else:
@@ -76,7 +81,12 @@ def interpret(data, now, pid_alive):
             "island":"AC getrennt / Inselbetrieb","lost":"Netzverlust / AC getrennt"
             }.get(data.get("grid"),"Unbekannt")
         out["/ProtectionReason"]=str(data.get("reason",""))[:600]
-        out["/LastProtection"]=local_date(data.get("last_protection",""))
+        out["/LastProtection"]=local_date(data.get("last_protection",""),zone)
+        out["/ManualReleaseReady"]=int(active and data.get("manual_ready") is True)
+        out["/ManualReleaseResult"]=str(data.get("manual_result",""))[:300]
+        previous=data.get("previous_limit")
+        if active and isinstance(previous,(int,float)) and math.isfinite(previous) and (previous==-1 or 0<=previous<=300000):
+            out["/PreviousLimit"]=previous
         monitored=[]
         count=0
         physical=0
@@ -139,14 +149,15 @@ def guard_process_alive(pid):
     except OSError:
         return False
 
-def snapshot():
+def snapshot(zone=timezone.utc):
     try:
         return interpret(json.loads(SOURCE.read_text()),time.monotonic(),
-                         guard_process_alive)
+                         guard_process_alive,zone)
     except (OSError,ValueError):
         return unavailable()
 
 def main():
+    import dbus
     from dbus.mainloop.glib import DBusGMainLoop
     from gi.repository import GLib
     sys.path.insert(0, VELIB)
@@ -157,12 +168,12 @@ def main():
     # Own non-battery service; no battery class or top-level SOC is exported.
     for path, value in {
         "/Mgmt/ProcessName": __file__,
-        "/Mgmt/ProcessVersion": "v0.21",
+        "/Mgmt/ProcessVersion": "v0.22",
         "/Mgmt/Connection": "Local BatteryGuard status",
         "/DeviceInstance": 0,
         "/ProductId": 0,
         "/ProductName": "BatteryGuard GUI status",
-        "/FirmwareVersion": "v0.21",
+        "/FirmwareVersion": "v0.22",
         "/HardwareVersion": "N/A",
     }.items():
         svc.add_path(path, value, writeable=False)
@@ -171,12 +182,26 @@ def main():
     svc.register()
     LOG.info("Read-only status service started")
     dynamic_keys=set()
+    settings_bus=dbus.SystemBus()
+    zone=timezone.utc
+    zone_label="UTC (Venus-Zeitzone nicht verfügbar)"
+    last_zone_check=float("-inf")
     def update():
-        nonlocal dynamic_keys
+        nonlocal dynamic_keys,zone,zone_label,last_zone_check
         try:
-            values=snapshot()
+            now=time.monotonic()
+            if now-last_zone_check>=15:
+                last_zone_check=now
+                try:
+                    item=settings_bus.get_object("com.victronenergy.settings","/Settings/System/TimeZone",introspect=False)
+                    tz=item.GetValue(dbus_interface="com.victronenergy.BusItem",timeout=1)
+                    zone,zone_label=resolve_zone(str(tz))
+                except Exception:
+                    zone,zone_label=resolve_zone(None)
+            values=snapshot(zone)
+            values["/TimeZone"]=zone_label
             # Log views remain available even if the core heartbeat is stale.
-            values.update(views())
+            values.update(views(zone))
             next_keys={"/".join(path.split("/")[:3]) for path in values
                        if path.startswith(("/Batteries/","/Events/","/TechnicalLogs/"))}
             # The root ItemsChanged signal informs the GUI table model about

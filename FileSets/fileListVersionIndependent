@@ -4,3 +4,4 @@
 /opt/victronenergy/gui/qml/PageBatteryGuardDevices.qml
 /opt/victronenergy/gui/qml/PageBatteryGuardLogs.qml
 /opt/victronenergy/gui/qml/PageBatteryGuardLogEntry.qml
+/opt/victronenergy/gui/qml/PageBatteryGuardManualRelease.qml

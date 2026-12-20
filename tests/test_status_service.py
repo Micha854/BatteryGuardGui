@@ -48,6 +48,17 @@ class TestStatus(unittest.TestCase):
         s=interpret(self.data,104,lambda pid:True)
         self.assertEqual(s["/Status"],"Core-Update erforderlich")
         self.assertFalse(any(k.startswith("/Batteries/") for k in s))
+    def test_manual_release_status(self):
+        self.data.update(guard_active=True,manual_ready=True,previous_limit=-1,
+                         manual_result="Bereit")
+        s=interpret(self.data,104,lambda pid:True)
+        self.assertEqual(s["/ManualReleaseReady"],1)
+        self.assertEqual(s["/PreviousLimit"],-1)
+        self.data.update(guard_active=False,status="MANUAL RELEASED")
+        s=interpret(self.data,104,lambda pid:True)
+        self.assertEqual(s["/Status"],"Manuell freigegeben")
+        self.assertEqual(s["/ManualReleaseReady"],0)
+        self.assertIsNone(s["/PreviousLimit"])
     def test_duplicate_rows_invalid(self):
         self.data["batteries"].append(dict(self.data["batteries"][0]))
         self.assertEqual(interpret(self.data,104,lambda pid:True)["/Connected"],0)

@@ -46,7 +46,11 @@ MbPage {
         }
         MbItemText {
             show: statusAvailable && activeHold.valid && activeHold.value === 1
-            text: "Aktive Sperre bleibt bis zur sicheren Wiederfreigabe."
+            text: "Deaktivieren allein hebt eine aktive Sperre nicht auf."
+        }
+        MbSubMenu {
+            description: "Schutzsperre manuell aufheben"
+            subpage: Component { PageBatteryGuardManualRelease {} }
         }
         MbItemValue {
             description: "Batterie-Einträge"
@@ -91,6 +95,10 @@ MbPage {
             description: "Technische Logs"
             item: VBusItem { bind: statusPath + "/TechnicalLogState" }
             subpage: Component { PageBatteryGuardLogs { logKind: "TechnicalLogs" } }
+        }
+        MbItemValue {
+            description: "Log-Zeitzone"
+            item { bind: statusPath + "/TimeZone" }
         }
         MbItemValue {
             description: "BatteryGuard-Version"
