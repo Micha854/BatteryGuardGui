@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 import sys
 import time
+from log_views import views, local_date
 
 SERVICE = "com.victronenergy.batteryguard"
 SOURCE = Path("/run/BatteryGuard/status.json")
@@ -21,7 +22,9 @@ def unavailable():
         "/GuardActive": None, "/Simulated": None,
         "/Pylontech/Soc": None, "/Daly/Soc": None,
         "/SocDifference": None, "/Version": None,
-        "/BatteryCount": 0, "/MonitoredCount": 0,
+        "/BatteryCount": 0, "/MonitoredCount": 0, "/PhysicalMonitoredCount": 0,
+        "/GridStatus": "Unbekannt", "/ProtectionReason": "", "/LastProtection": "",
+        "/EventLogState": "Nicht verfügbar", "/TechnicalLogState": "Nicht verfügbar",
     }
 
 def valid_soc(value):
@@ -68,8 +71,15 @@ def interpret(data, now, pid_alive):
         out.update({"/Connected":1,"/Status":label,"/Detail":raw,
                     "/GuardActive":int(active),"/Simulated":int(simulated),
                     "/Version":str(data["version"])})
+        out["/GridStatus"]={"grid":"Netz verbunden","generator":"Generator verbunden",
+            "shore":"Landstrom verbunden","ac":"AC-Eingang verbunden",
+            "island":"AC getrennt / Inselbetrieb","lost":"Netzverlust / AC getrennt"
+            }.get(data.get("grid"),"Unbekannt")
+        out["/ProtectionReason"]=str(data.get("reason",""))[:600]
+        out["/LastProtection"]=local_date(data.get("last_protection",""))
         monitored=[]
         count=0
+        physical=0
         seen=set()
         aliases={}
         for row in rows:
@@ -81,20 +91,28 @@ def interpret(data, now, pid_alive):
             soc=valid_soc(row.get("soc"))
             eligible=row.get("eligible") is True
             enabled=eligible and row.get("enabled") is True
+            virtual=row.get("virtual") is True
+            authorized=row.get("authorized") is True if virtual else eligible
+            available=row.get("state")=="available"
             if enabled:
                 count+=1
+                if not virtual:
+                    physical+=1
                 if soc is not None:
                     monitored.append(soc)
             state={"available":"Verbunden","missing":"Nicht verfügbar",
-                   "ambiguous":"Mehrdeutige Kennung","excluded":"Virtuell / unklar"}.get(row.get("state"),"Unbekannt")
+                   "ambiguous":"Mehrdeutige Kennung","excluded":"Kennung nicht eindeutig"}.get(row.get("state"),"Unbekannt")
             out.update({base+"/Name":str(row["name"]),base+"/Soc":soc,
                         base+"/Eligible":int(eligible),base+"/Enabled":int(enabled),
+                        base+"/Virtual":int(virtual),base+"/Authorized":int(authorized),
+                        base+"/Available":int(available),
                         base+"/State":state,base+"/Service":str(row.get("service","")),
                         base+"/Product":str(row.get("product",""))})
             if row.get("legacy") in ("Pylontech","Daly"):
                 aliases[row["legacy"]]=soc
         out["/BatteryCount"]=len(rows)
         out["/MonitoredCount"]=count
+        out["/PhysicalMonitoredCount"]=physical
         out["/SocDifference"]=max(monitored)-min(monitored) if len(monitored)>=2 else None
         # Older status snapshots are identified separately; do not make
         # their old fixed controls appear valid in the new devices page.
@@ -139,12 +157,12 @@ def main():
     # Own non-battery service; no battery class or top-level SOC is exported.
     for path, value in {
         "/Mgmt/ProcessName": __file__,
-        "/Mgmt/ProcessVersion": "v0.20",
+        "/Mgmt/ProcessVersion": "v0.21",
         "/Mgmt/Connection": "Local BatteryGuard status",
         "/DeviceInstance": 0,
         "/ProductId": 0,
         "/ProductName": "BatteryGuard GUI status",
-        "/FirmwareVersion": "v0.20",
+        "/FirmwareVersion": "v0.21",
         "/HardwareVersion": "N/A",
     }.items():
         svc.add_path(path, value, writeable=False)
@@ -157,12 +175,15 @@ def main():
         nonlocal dynamic_keys
         try:
             values=snapshot()
-            next_keys={path.split("/")[2] for path in values if path.startswith("/Batteries/")}
+            # Log views remain available even if the core heartbeat is stale.
+            values.update(views())
+            next_keys={"/".join(path.split("/")[:3]) for path in values
+                       if path.startswith(("/Batteries/","/Events/","/TechnicalLogs/"))}
             # The root ItemsChanged signal informs the GUI table model about
             # added/removed paths; all exported paths are read-only.
             with svc as batch:
                 for key in dynamic_keys-next_keys:
-                    batch.del_tree("/Batteries/"+key)
+                    batch.del_tree(key)
                 for path,value in values.items():
                     if path not in svc:
                         batch.add_path(path,value,writeable=False)

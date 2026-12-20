@@ -8,6 +8,12 @@ MbPage {
     property VBusItem deviceName: VBusItem { bind: statusPath + "/Name" }
     property VBusItem eligible: VBusItem { bind: statusPath + "/Eligible" }
     property VBusItem online: VBusItem { bind: "com.victronenergy.batteryguard/Connected" }
+    property VBusItem virtualDevice: VBusItem { bind: statusPath + "/Virtual" }
+    property VBusItem authorized: VBusItem { bind: statusPath + "/Authorized" }
+    property VBusItem available: VBusItem { bind: statusPath + "/Available" }
+    property VBusItem allowVirtual: VBusItem { bind: batteryPath + "/AllowVirtual" }
+    property VBusItem activeHold: VBusItem { bind: "com.victronenergy.batteryguard/GuardActive" }
+    property VBusItem physicalCount: VBusItem { bind: "com.victronenergy.batteryguard/PhysicalMonitoredCount" }
     property VBusItem monitoredCount: VBusItem { bind: "com.victronenergy.batteryguard/MonitoredCount" }
     property VBusItem minSoc: VBusItem { bind: batteryPath + "/MinSoc" }
     property VBusItem resumeSoc: VBusItem { bind: batteryPath + "/ResumeSoc" }
@@ -28,12 +34,28 @@ MbPage {
             description: "Aktueller SOC"
             item { bind: statusPath + "/Soc"; decimals: 1; unit: "%" }
         }
+        MbItemText {
+            show: virtualDevice.valid && virtualDevice.value === 1
+            text: "Virtuelle Datenquelle: SOC kann andere Batterien zusammenfassen. Kein unabhängiger Batterieschutz."
+        }
+        MbSwitch {
+            name: "Virtuelle Quelle erlauben"
+            bind: batteryPath + "/AllowVirtual"
+            show: configAvailable && virtualDevice.valid && virtualDevice.value === 1 && allowVirtual.valid
+            enabled: userHasWriteAccess && configAvailable && ownEnabled.valid && ownEnabled.value === 0 &&
+                     activeHold.valid && activeHold.value === 0 && available.valid && available.value === 1
+        }
         MbSwitch {
             name: "Batterie überwachen"
             bind: batteryPath + "/Enabled"
             show: eligible.valid && eligible.value === 1
             enabled: userHasWriteAccess && configAvailable && ownEnabled.valid &&
-                     monitoredCount.valid && (ownEnabled.value === 0 || monitoredCount.value > 1)
+                     monitoredCount.valid && physicalCount.valid && activeHold.valid &&
+                     activeHold.value === 0 && virtualDevice.valid && authorized.valid &&
+                     (ownEnabled.value === 1 ?
+                       (virtualDevice.value === 1 || physicalCount.value > 1) :
+                       (available.valid && available.value === 1 &&
+                        authorized.value === 1 && (virtualDevice.value === 0 || physicalCount.value > 0)))
         }
         MbSpinBox {
             description: "Mindest-SOC (Schutzgrenze)"
@@ -63,7 +85,7 @@ MbPage {
         }
         MbItemText {
             show: eligible.valid && eligible.value === 0
-            text: "Virtuelle oder nicht eindeutig identifizierte Batterie. Keine Überwachung."
+            text: "Nicht eindeutig identifizierte Batterie. Keine Überwachung möglich."
         }
         MbItemText {
             show: eligible.valid && eligible.value === 1

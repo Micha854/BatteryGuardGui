@@ -19,6 +19,21 @@ MbPage {
             description: "Status"
             item { bind: statusPath + "/Status" }
         }
+        MbItemValue {
+            description: "Netzstatus"
+            item { bind: statusPath + "/GridStatus" }
+        }
+        MbItemValue {
+            description: "Letzte Schutzanforderung"
+            item { bind: statusPath + "/LastProtection" }
+        }
+        MbSubMenu {
+            description: "Schutzgrund / Details"
+            subpage: Component { PageBatteryGuardLogEntry {
+                entryPath: "com.victronenergy.batteryguard"
+                isStatus: true
+            } }
+        }
         MbSwitch {
             name: "BatteryGuard aktiviert"
             bind: settingsPath + "/Enabled"
@@ -66,6 +81,16 @@ MbPage {
         MbSubMenu {
             description: "Schutzeinstellungen"
             subpage: Component { PageBatteryGuardProtection {} }
+        }
+        MbSubMenu {
+            description: "Ereignisprotokoll"
+            item: VBusItem { bind: statusPath + "/EventLogState" }
+            subpage: Component { PageBatteryGuardLogs { logKind: "Events" } }
+        }
+        MbSubMenu {
+            description: "Technische Logs"
+            item: VBusItem { bind: statusPath + "/TechnicalLogState" }
+            subpage: Component { PageBatteryGuardLogs { logKind: "TechnicalLogs" } }
         }
         MbItemValue {
             description: "BatteryGuard-Version"
