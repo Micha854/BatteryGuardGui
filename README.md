@@ -1,11 +1,17 @@
-# BatteryGuardGui v0.22 – Overlay für das bestehende GUI-Repository
+# BatteryGuardGui v0.23 – Overlay für das bestehende GUI-Repository
 
 In das bestehende Repo BatteryGuardGui kopieren, NICHT dessen Inhalt löschen.
 FileSets/PatchSource/PageSettings.qml.patch, patchOptions, setup,
 services/BatteryGuardStatus, gitHubInfo und packageDependencies aus der
-funktionierenden v0.21 bleiben erhalten. Dieses Update liefert neue QML-Dateien,
+funktionierenden v0.22 bleiben erhalten. Dieses Update liefert neue QML-Dateien,
 aktualisierte Dateiliste, status_service.py und log_views.py.
 Keine Änderung an deinem funktionierenden PageSettings-Patch.
+
+## Neu in v0.23
+„VRM-Status / Meldungen“: opt-in-Schalter für den separaten Dienst
+BatteryGuardVrm (Core-Paket v0.43), Status und lokale Erläuterung.
+Die VRM-Alarmregel wird im VRM-Portal eingerichtet. Keine lokalen
+Hardwarealarme werden ausgelöst. Details im Core-Paket VRM.txt.
 
 ## Neu in v0.22
 
@@ -31,13 +37,13 @@ Keine Änderung an deinem funktionierenden PageSettings-Patch.
 - Beide Ansichten bleiben auch bei fehlendem Core-Heartbeat abrufbar, sofern
   der separate Statusdienst läuft und die Dateien verfügbar sind.
 
-BatteryGuard v0.42 ist für die manuelle Freigabe erforderlich. Zuerst Core
+BatteryGuard v0.43 ist für die VRM-Erweiterung erforderlich. Zuerst Core
 aktualisieren und kontrollieren, dann diese GUI aktualisieren und ggf. GUI
 neu starten lassen.
 
     git add -A
     git update-index --chmod=+x setup services/BatteryGuardStatus/run services/BatteryGuardStatus/log/run
-    git commit -m "BatteryGuard GUI v0.22"
+    git commit -m "BatteryGuard GUI v0.23"
     git push origin main
 
     svstat /service/BatteryGuardStatus
@@ -46,7 +52,7 @@ neu starten lassen.
     dbus -y com.victronenergy.batteryguard /EventLogState GetValue
     dbus -y com.victronenergy.batteryguard /TechnicalLogState GetValue
 
-16 lokale Python-Tests erfolgreich. QML kann hier nicht auf dem echten Venus
+18 lokale Python-Tests erfolgreich. QML kann hier nicht auf dem echten Venus
 OS geprüft werden; der lokale Qt-Linter ist nicht installiert. Dynamische
 Loglisten verwenden die bereits auf v0.40 bestätigte Geräte-Listenstruktur.
 Bei GUI-Fehler nur BatteryGuardGui zurücksetzen, nicht SetupHelper oder den

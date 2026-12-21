@@ -87,6 +87,10 @@ MbPage {
             subpage: Component { PageBatteryGuardProtection {} }
         }
         MbSubMenu {
+            description: "VRM-Status / Meldungen"
+            subpage: Component { PageBatteryGuardVrm {} }
+        }
+        MbSubMenu {
             description: "Ereignisprotokoll"
             item: VBusItem { bind: statusPath + "/EventLogState" }
             subpage: Component { PageBatteryGuardLogs { logKind: "Events" } }

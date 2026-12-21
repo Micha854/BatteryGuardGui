@@ -13,6 +13,7 @@ from datetime import timezone
 
 SERVICE = "com.victronenergy.batteryguard"
 SOURCE = Path("/run/BatteryGuard/status.json")
+VRM_SOURCE = Path("/run/BatteryGuard/vrm.json")
 VELIB = "/opt/victronenergy/dbus-systemcalc-py/ext/velib_python"
 LOG = logging.getLogger("BatteryGuardStatus")
 
@@ -28,6 +29,8 @@ def unavailable():
         "/EventLogState": "Nicht verfügbar", "/TechnicalLogState": "Nicht verfügbar",
         "/ManualReleaseReady": 0, "/ManualReleaseResult": "", "/PreviousLimit": None,
         "/TimeZone": "Unbekannt",
+        "/Vrm/Status": "Statusdienst nicht verfügbar",
+        "/Vrm/Registered": 0, "/Vrm/State": None,
     }
 
 def valid_soc(value):
@@ -156,6 +159,32 @@ def snapshot(zone=timezone.utc):
     except (OSError,ValueError):
         return unavailable()
 
+def vrm_values(path=VRM_SOURCE, now=None, pid_alive=None):
+    unavailable_values={"/Vrm/Status":"VRM-Statusdienst nicht verfügbar",
+                        "/Vrm/Registered":0,"/Vrm/State":None}
+    try:
+        data=json.loads(Path(path).read_text())
+        if data.get("schema")!=1:
+            return unavailable_values
+        pid=data["pid"]
+        if type(pid) is not int or pid<1:
+            return unavailable_values
+        if pid_alive is None:
+            args=Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+            alive=b"/data/BatteryGuard/batteryguard_vrm.py" in args
+        else:
+            alive=pid_alive(pid)
+        age=(time.monotonic() if now is None else now)-float(data["monotonic"])
+        if not alive or not math.isfinite(age) or age<0 or age>20:
+            return unavailable_values
+        state=data.get("state")
+        registered=data.get("registered") is True
+        return {"/Vrm/Status":str(data["detail"])[:300],
+                "/Vrm/Registered":int(registered),
+                "/Vrm/State":state if registered and type(state) is int and state in (0,1) else None}
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,OverflowError):
+        return unavailable_values
+
 def main():
     import dbus
     from dbus.mainloop.glib import DBusGMainLoop
@@ -168,12 +197,12 @@ def main():
     # Own non-battery service; no battery class or top-level SOC is exported.
     for path, value in {
         "/Mgmt/ProcessName": __file__,
-        "/Mgmt/ProcessVersion": "v0.22",
+        "/Mgmt/ProcessVersion": "v0.23",
         "/Mgmt/Connection": "Local BatteryGuard status",
         "/DeviceInstance": 0,
         "/ProductId": 0,
         "/ProductName": "BatteryGuard GUI status",
-        "/FirmwareVersion": "v0.22",
+        "/FirmwareVersion": "v0.23",
         "/HardwareVersion": "N/A",
     }.items():
         svc.add_path(path, value, writeable=False)
@@ -202,6 +231,7 @@ def main():
             values["/TimeZone"]=zone_label
             # Log views remain available even if the core heartbeat is stale.
             values.update(views(zone))
+            values.update(vrm_values())
             next_keys={"/".join(path.split("/")[:3]) for path in values
                        if path.startswith(("/Batteries/","/Events/","/TechnicalLogs/"))}
             # The root ItemsChanged signal informs the GUI table model about
